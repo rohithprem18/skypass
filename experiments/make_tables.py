@@ -28,6 +28,7 @@ OUT = os.path.join(ROOT, "generated")
 IEEE_DIR = os.path.join(ROOT, "final_paper", "ieee")
 SPRINGER_TEX = os.path.join(ROOT, "final_paper", "springer", "skypass-sn.tex")
 SPRINGER_V2_TEX = os.path.join(ROOT, "final_paper", "springer_v2", "skypass-lncs.tex")
+ICCS_TEX = os.path.join(ROOT, "final_paper", "iccs2027", "skypass-iccs.tex")
 
 MACROS: dict = {}
 
@@ -903,18 +904,20 @@ def publish():
     import re
     import shutil
 
-    tex_path = os.path.join(IEEE_DIR, "skypass.tex")
-    if os.path.exists(tex_path):
-        dest = os.path.join(IEEE_DIR, "generated")
+    for paper_dir, tex_name in ((IEEE_DIR, "skypass.tex"),):
+        tex_path = os.path.join(paper_dir, tex_name)
+        if not os.path.exists(tex_path):
+            continue
+        dest = os.path.join(paper_dir, "generated")
         os.makedirs(dest, exist_ok=True)
         with open(tex_path, encoding="utf-8") as fh:
             used = re.findall(r"\\input\{generated/([^}]+)\}", fh.read())
         names = sorted({n if n.endswith(".tex") else n + ".tex" for n in used})
         for name in names:
             shutil.copy(os.path.join(OUT, name), os.path.join(dest, name))
-        print(f"  -> final_paper/ieee/generated/ ({', '.join(names)})")
+        print(f"  -> {os.path.relpath(dest, ROOT)}/ ({', '.join(names)})")
 
-    for tex in (SPRINGER_TEX, SPRINGER_V2_TEX):
+    for tex in (SPRINGER_TEX, SPRINGER_V2_TEX, ICCS_TEX):
         if not os.path.exists(tex):
             continue
         with open(tex, encoding="utf-8") as fh:

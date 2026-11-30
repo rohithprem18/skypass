@@ -349,10 +349,17 @@ month.
 
 This repository is the companion implementation for:
 
-> **SkyPass: A Machine Learning and Exact Optimisation Framework for
-> Weather-Aware Satellite Pass Scheduling at Small Ground Stations**<br>
-> Dr. R. Selvakumar and Rohith Prem S<br>
-> Saveetha Engineering College, Chennai, India
+> **SkyPass: Exact Weather-Aware Pass Scheduling with Learned Sky and
+> Brightness Models**<br>
+> Rohith Prem S and Dr. R. Selvakumar<br>
+> Saveetha Engineering College, Chennai, India<br>
+> Submitted to the 13th International Conference on Control, Decision and
+> Information Technologies (CoDIT 2027), Mallorca, Spain, 8 to 11 July 2027
+
+The manuscript lives in [`skypass_codit2027_final/`](skypass_codit2027_final/):
+the six-page IEEE paper ([`skypass-codit.pdf`](skypass_codit2027_final/skypass-codit.pdf)),
+the anonymised review copy, its LaTeX sources and figures, and the similarity
+and AI-writing reports from the institution's check.
 
 <details>
 <summary><b>The eleven experiments</b></summary>
@@ -379,7 +386,8 @@ python experiments/make_figures.py
 python experiments/make_tables.py
 ```
 
-Every reported paper value is generated from `results/*.json`. Historical
+Every reported paper value is generated from `results/*.json`; the submitted
+manuscript keeps its own fixed copy of the numbers and figures. Historical
 Space-Track analysis is optional and requires a free account; setup instructions
 are in [docs/spacetrack-setup.md](docs/spacetrack-setup.md).
 
@@ -420,8 +428,8 @@ tests/            Deterministic unit tests; no network required
 results/          Experiment outputs consumed by the paper
 figures/          Generated scientific figures
 generated/        Result macros and tables built from results/ by make_tables.py
-final_paper/      Submission manuscripts: ieee/, springer/ and springer_v2/,
-                  plus reports/ from the evidence audit
+skypass_codit2027_final/  The paper (CoDIT 2027, IEEE two-column, 6 pages):
+                  LaTeX sources, figures, and the compiled PDFs
 tle_archive/      Dated orbital-element archives
 webapp/           Python server, React UI and dependency-free fallback build
 docs/             Setup notes and project assets

@@ -52,6 +52,10 @@ plt.rcParams.update({
     "figure.dpi": 200,
     "savefig.bbox": "tight",
     "savefig.pad_inches": 0.02,
+    # Embed glyphs as TrueType, not matplotlib's default Type 3: IEEE PDF
+    # checks and PaperCept refuse uploads that contain Type 3 fonts.
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
 })
 plt.rcParams.update(FONT_PROFILES[FONT])
 

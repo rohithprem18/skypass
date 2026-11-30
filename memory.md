@@ -277,7 +277,7 @@ Paths are anchored in `skypass/paths.py` (`PROJECT_ROOT`, `CACHE_DIR`,
 | `webapp/`, `api/` | web server + React UI; Vercel entry point |
 | `docs/` | setup notes (e.g. `docs/spacetrack-setup.md`) |
 | `generated/` | result macros and tables built by `make_tables.py` |
-| `final_paper/` | the only manuscripts (IEEE and Springer) and audit reports (out of scope here) |
+| `skypass_codit2027_final/` | the only manuscript (CoDIT 2027); the older IEEE/Springer papers and audit reports were moved out of the repo on 1 Dec 2026 |
 
 ---
 

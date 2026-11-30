@@ -41,3 +41,16 @@ webapp/ui/dist/
 *.docx
 *.pptx
 
+
+# PaperCept submission records (e-mail thread, author PINs, the "confidential,
+# for review only" archive copy): kept locally, never published.
+skypass_codit2027_final/CODIT27_*
+# LaTeX build products in the CoDIT folder.
+skypass_codit2027_final/*.aux
+skypass_codit2027_final/*.log
+skypass_codit2027_final/*.out
+skypass_codit2027_final/*.bbl
+skypass_codit2027_final/*.blg
+
+# Local assistant notes: kept on this computer only.
+CLAUDE.md

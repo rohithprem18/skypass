@@ -1,0 +1,245 @@
+SkyPass: Exact Weather-Aware Pass Scheduling with Learned Sky and Brightness Models
+
+Rohith Prem S, Student, Department of Computer Science and Engineering, Saveetha Engineering College, Chennai, India (rohithprem91@gmail.com)
+
+Dr. R. Selvakumar, Associate Professor, Department of Artificial Intelligence and Machine Learning, Saveetha Engineering College, Chennai, India (selvakumarr@saveetha.ac.in)
+
+Abstract: Observation planning at a small ground station is normally distributed across unconnected tools: one predicts passes, a second appraises optical visibility, and cloud and conflicts between overlapping passes are left to the operator. This article provides SkyPass, an integrated planner that carries orbital elements through propagation, pass extraction, visibility scoring, cloud-forecast calibration and exact conflict resolution to an executable timetable, with two optional learned elements. Forecast skill is verified against ERA5 reanalysis at seven stations and scheduling value at six, over 60 days; pass extraction agrees with an independent implementation to 0.055 s while needing 23.7× fewer propagator evaluations than a dense scan. Conflict resolution under a nightly observing budget is solved exactly by a dynamic program linear in the number of candidate passes and the nightly limit; it matched exhaustive search on all 2000 randomised instances. Forecast value is determined by the decision it informs: a station required to observe every night acquires no benefit, while one able to pick its nights improves realised yield by 19.0% (expected value) and 37.6% (clear-sky count), and calibration raises the gain in every regime. Learned segmentation reads the cloud fraction of a whole-sky camera image to within 1.2 percentage points, against 3.5 for a tuned colour-ratio rule, and gradient-boosted trees trained on 17216 measured magnitudes decrease the brightness error for unseen satellites from 1.51 to 0.83 mag, a benefit that does not persist into a later period with new satellite designs.
+
+Index Terms: satellite pass prediction, ground station scheduling, interval scheduling, forecast calibration, cloud segmentation, machine learning
+
+I. Introduction
+
+A recurring planning problem is faced by small ground stations, such as university laboratories, amateur-radio clubs and individual optical observers; several hundred satellites are potentially observable and over a week create thousands of passes, of which only a few dozen merit the operator's time. The station can also attend to only one object at a time.
+
+Only parts of this problem are tackled by existing tools; pass predictors compute rise and set times from two-line elements (TLEs) and the SGP4 propagator [1], [2], some with an illumination test. A few disclose a weather indication beside a pass, but to our knowledge none lets the forecast rank passes or resolve conflicts between them.
+
+Weather is the more vital omission. At the example site (Chennai, India, 12.92° N) the mean observed cloud over optically viable passes was 88%, yet a predictor ranking by elevation still recommends an overcast night. Once several satellites are tracked their passes also overlap, and a single-aperture station must choose among them; the scheduling literature treats this from the operator side, as spacecraft tasking and range scheduling [3]–[7], with constraints and solvers a small station does not need.
+
+The contributions are: an integrated pipeline accounting for the passes removed by each physical constraint; a verified pass extractor; exact capacity-constrained conflict resolution needing neither a solver nor a metaheuristic; a weather claim validated against ERA5 reanalysis [8]; two negative findings, namely that under a fixed nightly quota weather-awareness yields no benefit and that the uncalibrated forecast degrades performance there; a measured element-set error budget over 33223 aged comparisons; and two learned components, a cloud nowcast read from whole-sky images and a data-driven photometric model, each assessed against classic baselines.
+
+II. Related Work
+
+SGP4 and its two-line element sets remain the standard basis for rapid satellite position prediction [1], [2]. Accuracy is limited by the element sets rather than the propagator: TLE-derived positions carry errors that grow with element-set age, as measured against on-board GPS [9].
+
+Whether a satellite is seen depends on illumination and photometry, not only geometry; standard treatments employ a conical Earth-shadow model [1] and a diffuse-sphere phase function for apparent magnitude [10], and megaconstellation brightness work has sharpened these [11]. Measured magnitudes are now collected in bulk by the IAU CPS SCORE repository [12], which makes a learned photometric model possible.
+
+Satellite range scheduling is an oversubscribed combinatorial problem [3], ordinarily approached with multi-objective optimisation, metaheuristics or reinforcement learning [5]. Earth observation scheduling is a large adjacent literature [7], [13], in which cloud is an uncertainty hedged during imaging tasking [14], [15], always on the operator side. Weighted interval scheduling, the single-machine case, is a textbook dynamic program [16].
+
+Professional observatories schedule around weather applying queue schedulers that re-plan as conditions change [17], [18], but assume institutional software and on-site sky monitoring. Forecast verification and forecast value are mature fields [19], and statistical post-processing is vital before a forecast drives a decision [20]; sky imaging estimates cloud by thresholding the red-to-blue ratio [21] or, more recently, with convolutional segmentation [22]. To our knowledge neither has been applied to observer-side pass planning.
+
+III. System Design
+
+SkyPass is a five-stage pipeline (Fig. 1). Each stage is a pure function of the preceding one, so any stage may be ablated independently, which is the mechanism by which the weather claim is assessed.
+
+Fig. 1. SkyPass pipeline. The cloud forecast is calibrated against reanalysis before it is permitted to affect the score; the scheduler then settles conflicts exactly under the station's observing budget. Dotted: optional learned elements.
+
+A. Element sets, propagation and pass extraction
+
+Element sets are fetched from CelesTrak [23], checksum-validated, deduplicated per NORAD identifier keeping the newest epoch, and archived under the date of retrieval: CelesTrak serves only current elements, so without a local archive a published prediction can't be repeated. Sets whose epoch age exceeds τ_max are rejected.
+
+Positions come from the reference SGP4 implementation. The TEME vector is rotated to ECEF by Greenwich mean sidereal time and converted to topocentric azimuth, elevation and range on the WGS-84 ellipsoid. Polar motion is neglected, being below 15 m at the surface and far under the SGP4 error budget. Atmospheric refraction [24] is reported but not applied to the horizon mask, so findings do not rest on presumed surface conditions.
+
+Because cost is dominated by propagator calls, pass extraction is designed to minimise them. Elevation is sampled on a coarse grid to bracket horizon crossings; within a pass elevation is smooth and unimodal, so a sign change of ε(t) − ε_mask between adjacent samples brackets exactly one crossing. Each bracket is sharpened by bisection to 0.1 s, and culmination by golden-section search. The coarse step is P/240 bounded to 5 s to 30 s, so short-period orbits, whose passes are shortest, are sampled most finely.
+
+B. Visibility scoring
+
+Each pass receives a score S ∈ [0, 1] combining a geometric quality term with multiplicative gates:
+
+S = (w_e f_e + w_d f_d) · f_m · f_s,    (1)
+
+where f_e = min (ε_max/60°, 1) and f_d = min (T/480 s, 1) saturate culmination elevation and duration, f_m is a photometric factor and f_s a sky-condition factor.
+
+The multiplicative form is deliberate: an eclipsed pass or one in a bright sky scores zero irrespective of its geometry, and expected cloud scales the score down in proportion, which an additive score can't represent. For optical work the object must be sunlit and the observer in darkness; Earth shadow applies the dual-cone construction [1], and apparent magnitude follows the standard diffuse-sphere relation [10], [25]
+
+m = m_std + 5 log10(d / 1000 km) − 2.5 log10 F(ψ),    (2)
+
+with F(ψ) proportional to (π − ψ)cos ψ + sin ψ, normalised to F(0) = 1. In radio mode the illumination and photometric terms are dropped.
+
+C. Weather integration and calibration
+
+The sky factor is f_s = 1 − ĉ, where ĉ is the expected cloud fraction at culmination, interpolated linearly between hourly samples; it is not the raw forecast, which is heavily over-confident. We fit
+
+ĉ = 𝔼[c ∣ c_f] = a + b c_f    (3)
+
+by least squares on a window that ends before the period being planned, restricted to local night hours, and clip ĉ to [0, 1]. The slope b measures the signal: b ≈ 1 means the forecast can be used directly, b ≈ 0 that the calibrated value falls back to site climatology. For the threshold value model the planner instead weights each pass by the calibrated probability of clear sky, P(c ≤ θ ∣ c_f), estimated in ten forecast bins on the same window and shrunk toward the site's base rate with 20 pseudo-observations, so each value model is paired with the planner that maximises its expectation.
+
+D. Conflict resolution
+
+A single-aperture station observes one object at a time and needs a setup gap g between targets, so picking the best mutually compatible subset of passes is weighted interval scheduling. Writing v_j = S_jπ_j for the value of pass j (score times mission priority), indexing passes 1, …, n by finish time and letting p(j) be the largest i < j compatible with j (0 if none), the textbook recurrence [16] gives the exact optimum in O(nlog n).
+
+That representation alone is insufficient: left unconstrained, the station observes every candidate, so weather-awareness has no selection to make. Operational stations are restricted by operator and instrument time, so we impose a capacity budget of K observations per night, extending the recurrence with a cardinality dimension:
+
+OPT[j][k] = max (OPT[j − 1][k], v_j + OPT[p(j)][k − 1]),    (4)
+
+with OPT[0][k] = OPT[j][0] = 0. This is exact. The table has one entry for each of the n candidate passes and each count up to the nightly limit K. Each entry is filled in constant time, so after the sort the cost is O(nK): doubling either the candidates or the limit doubles the work. Observing nights are disjoint in time, so applying the budget per night and tackling each night independently remains exact. Nights are stipulated in local solar time so that an evening and the small hours that follow belong to the same session.
+
+E. Learned components
+
+Hand-built approximations are replaced by two optional models. The hourly forecast can't discriminate within a night (Section V-D); a whole-sky camera can. Two segmenters label each pixel of a camera image as cloud or sky: a U-Net [26] with three down-sampling stages, trained with a cross-entropy masked to the fisheye and with rotations and flips, since the sky has no preferred azimuth; and gradient-boosted trees on fifteen per-pixel colour and texture characteristics. The cloud fraction of the image replaces ĉ for the next hour. For photometry, gradient-boosted regression trees [27] predict the apparent magnitude from the phase angle, range, elevation, solar elevation and orbital altitude at culmination, the prediction of (2), the satellite family and the observing band. The family is known for every catalogued object, so the model applies to satellites that have never been measured.
+
+IV. Experimental Setup
+
+The catalogue encompasses 635 unique objects from CelesTrak GP groups, checksum-validated and deduplicated per object. Seven stations span separate cloud climatologies: Chennai and Bengaluru (monsoon), Leh (high-altitude arid), Tucson (desert), Singapore (equatorial), and Reykjavik and Svalbard (maritime polar). Unless stated otherwise, the mask is 10°, the dark-sky threshold −6°, and the setup gap 5 min.
+
+All three weather products come from Open-Meteo [28]: the operational forecast; archived past forecasts at lead times of 1–7 days; and ERA5 reanalysis [8] as verification truth. The archive endpoint has to be pinned to the ERA5 model: its default best-match series is, for recent dates, the archived forecast, and verifying against it reports a spurious skill of 1.0.
+
+Timing is verified against a brute-force 1 s dense scan and against Skyfield [29], which shares only the certified SGP4 core and implements time scales, frames and event finding independently. All runs are single-threaded, under Python 3.13.5 with sgp4 2.27 on a commodity laptop.
+
+Measured magnitudes come from SCORE [12]: after removing flagged, unilluminated and below-horizon rows and the solar sail ACS 3, 17216 observations of 2709 satellites remain, cross-validated in five folds grouped by satellite and split in time at 2025-07. Sky images are the 400 labelled images of WSISEG [22], cross-validated in five contiguous blocks. Baselines see the same data: the red-to-blue ratio rule [21] at 0.6 and tuned, and the sphere with tabulated or per-family fitted standard magnitudes.
+
+V. Results
+
+A. Pass-prediction accuracy and cost
+
+Table I compares SkyPass against both references over 635 objects and 1761 matched passes.
+
++--------------------------+-----------+-----------+-----------+-----------+
+|                          | vs. 1 s dense scan    | vs. Skyfield          |
++--------------------------+-----------+-----------+-----------+-----------+
+| Quantity                 | mean      | p95       | mean      | p95       |
++--------------------------+-----------+-----------+-----------+-----------+
+| |Δt_AOS|​               | 0.504     | 0.954     | 0.060     | 0.157     |
++--------------------------+-----------+-----------+-----------+-----------+
+| |Δt_TCA|​               | 0.248     | 0.476     | 0.055     | 0.110     |
++--------------------------+-----------+-----------+-----------+-----------+
+| |Δt_LOS|​               | 0.502     | 0.956     | 0.059     | 0.156     |
++--------------------------+-----------+-----------+-----------+-----------+
+| |Δε_max| (deg)         | 0.0008    | 0.0022    | 0.0034    | 0.0102    |
++--------------------------+-----------+-----------+-----------+-----------+
+
+: TABLE I. Pass-timing agreement over the full catalogue (635 objects, 1761 matched passes, 24 h horizon). Values in seconds.
+
+Against Skyfield, mean agreement is 0.060 s on acquisition and 0.055 s on culmination; detection recall is 99.78%, the residual being short grazing transits that peak barely above the mask. The cost difference is large: 2311148 propagator evaluations against 54864000, a factor of 23.7. The apparent 0.504 s "deviation" from the dense scan is not SkyPass error: a 1 s grid locates a crossing only to within its own step, so it lags the true crossing by a mean of 0.5 s, and the sharpened estimator is the more accurate of the two.
+
+B. Element-set limits on prediction accuracy
+
+Sub-second numerical agreement is meaningful only if the orbital elements support that precision; CelesTrak and AMSAT differ by a median of 0.00 s in culmination over 308 passes, bounding redistribution rather than orbit-determination differences. In the operational catalogue the median element-set age was 0.42 days (90.2% under one day).
+
+To measure decay with staleness we obtained historical element sets for 60 low-Earth objects, took the freshest set before a target night as reference, and re-predicted the same passes from progressively older sets, giving 33223 aged comparisons (Fig. 2).
+
+Fig. 2. Culmination-time error against element-set age, over 33223 aged comparisons; the dotted line is the numerical agreement with Skyfield. Fresh elements land on that floor; by a week the mean is nearly two orders of magnitude above it.
+
+Within a day of epoch the elements contribute 0.05 s of culmination error, the same order as the 0.055 s numerical agreement of Section V-A, so neither term dominates at that age. Degradation is then sharply super-linear and heavy-tailed: a mean of 4.3 s (median 0.70 s) at 7–14 days, 16.2 s at 14–30, and 75.3 s (median 13.69 s) beyond a month. A 5–7 day staleness cutoff therefore suits timing-critical work, and daily element refresh is the single largest lever on prediction accuracy.
+
+C. Skill of the cloud forecast
+
+Archived forecasts were validated against ERA5 at all seven stations over 60 days, scoring the decision of whether an hour is clear enough to observe at a 30% cloud threshold with the Heidke skill score, a chance-corrected measure suited to rare events [30]. Skill decays from HSS 0.347 at one day to 0.289 at three days and 0.114 at seven. Both naive baselines (persistence 0.206, climatology 0 by construction) are beaten by the forecast up to three days ahead but not from four days on, so a weather-aware planner should run on a rolling short horizon and re-plan daily. Skill is also strongly site-dependent, the spread between stations being comparable to the decay with lead time and lowest at the two Indian monsoon stations, Chennai reaching zero skill beyond four days. The expected benefit of weather-awareness is thus a local property rather than a universal constant.
+
+D. Value of weather-aware scheduling
+
+Five planners pick from a matching candidate set, drawn from 300 objects, at each of six stations over 60 days (Svalbard has no observable passes), and every timetable is scored against ERA5. Since the valuation of a clouded observation is a modelling choice, we report both an expected value model, Σ_j v_j (1 − c_j), and a threshold model, Σ_j v_j 1[c_j ≤ θ] with θ = 30%.
+
+Fig. 3. (a) Gain over the weather-blind exact planner, threshold value model; the oracle plans with the observed cloud. (b) Share of scheduled passes under clear sky. Weather-awareness is worth nothing to a station obliged to observe every night (quota), and a great deal to one whose window budget lets it use 75, 50 or 25% of the nights.
+
+Under a fixed nightly quota the forecast produces no benefit: SkyPass gains −1.5% under the expected-value model and −0.2% under the threshold model, against oracle headroom of 12.0% and 31.6% respectively, and the station-bootstrap intervals of both gains include zero. This is not because the forecast is uninformative: at the candidate-pass timestamps, forecast and observed cloud correlate at r = 0.41, and the clearest-forecast decile does spot clearer skies, reducing observed cloud by 0.209.
+
+The shortcoming is that a nightly quota permits the planner only to reorder passes within a night, which two measured characteristics render ineffective. Cloud is strongly autocorrelated over the few hours a session spans, the between-night standard deviation of observed cloud being 2.2× the within-night value. Pass quality also varies more than sky conditions do, the ninetieth-percentile pass carrying 1.8× the mean weather-free value. Since the score is a product, choosing for clear sky needs surrendering base value, an exchange that is unfavourable where quality is the more variable factor.
+
+Given the same nightly cap together with a budget for the window, so that it may skip a night, the result reverses (Fig. 3): the choice of which nights to use is a day-scale decision, the scale at which the forecast keeps skill. Under the budget permitting observation on 50% of nights (90 observations across the window), SkyPass improves realised yield by 19.0% under the expected-value model and 37.6% under the threshold model (95% intervals 9.2–24.9% and 3.1–80.4%), recovering 41% and 35% of the attainable oracle gains. The fraction of scheduled passes falling under clear sky rises from 13.9% to 23.1%, and tightening the budget to a quarter of the nights raises the threshold-model gain to 55.0%.
+
+Calibration raises the gain in every regime. Under the quota, supplying the model cloud field directly to the score costs −9.2% relative to disregarding weather; under the half budget the raw field still helps (8.0% and 29.9%), but less than the calibrated one. The fitted calibration indicates the cause: slopes lie between 0.17 and 0.61 and intercepts between 0.07 and 0.70, so clear forecasts are followed by more cloud than predicted and cloudy ones by less. Calibration (3) shrinks the forecast toward climatology in proportion to its demonstrated reliability.
+
+With epoch-correct geometry (the element set current on each night) the threshold-model gain rises under the quota to 9.2% and at a quarter budget to 75.9%, but falls at the half budget to 33.2%, the expected-value gain there staying at 19.0%: back-propagated geometry does not inflate the result systematically.
+
+E. Conflict resolution in practice
+
+On 2000 randomised instances small enough to enumerate exhaustively, the dynamic program matched the exhaustive optimum in 100.00% of cases. Greedy selection by the score itself attains 99.95% of the optimum on average, so the dynamic program offers little average-case improvement over it; its benefit is that it is exact, has negligible cost, and shows no adverse case. The rules an operator commonly employs perform markedly worse (Fig. 4), since they optimise a proxy rather than the objective: selection by highest culmination attains 95.39% on average, is optimal in only 62.7% of instances, and falls to 9.4% in the worst case generated.
+
+Fig. 4. (a) Mean objective of greedy selection by score, earliest finish, highest elevation and longest duration, as a percentage of the exact optimum. (b) Run time of the dynamic program grows linearly and stays negligible at catalogue scale.
+
+On real candidate sets an order-based genetic algorithm (population 60, 120 generations) attains 99.67% of the optimum at about 38922× the time, so a metaheuristic is unnecessary; the dynamic program handles 100000 candidates in 285.3 ms.
+
+F. End-to-end behaviour
+
+The visibility funnel is steep and physically interpretable: at the demonstration site, 12449 geometric passes reduce to 8093 sunlit, 1297 with the observer in darkness, 367 bright enough to detect, 87 above the score floor once forecast cloud is weighted in, and 26 scheduled. Svalbard (78.2° N) has the most geometric passes of any station yet zero observable ones, the Sun never falling below −6° there in late August.
+
+Planning 635 objects over 7 days takes 109.4 s, dominated by propagation; varying w_e from 0.3 to 0.7 leaves a Jaccard overlap of at least 0.89 with the default timetable, so the physical constraints, not the weighting, control the outcome.
+
+G. Learned components
+
+The fixed colour-ratio threshold does not transfer to this camera, misestimating the image cloud fraction by 27.0 points on average; tuned on the training images it errs by 3.5. Both learned segmenters lower the error to 1.2 points (Fig. 5), with cloud intersection-over-union 0.945 for the pixel classifier and 0.927 for the U-Net. The classifier wins every fold and is deployed, needing no deep-learning framework.
+
+Fig. 5. Held-out whole-sky images, their labels, and the predictions of the tuned colour-ratio rule and the two learned segmenters (cloud white, sky blue, undefined dark).
+
+For satellites absent from training the learned photometry errs by 0.83 mag, against 1.51 for the sphere with fitted per-family standard magnitudes and 1.86 with tabulated ones; orbital altitude and family carry most of its skill. Trained before 2025-07 and tested after, however, it ties the fitted sphere (2.00 against 1.99 mag): better on the 6 new families, worse on established ones as designs change. The sphere stays the default.
+
+VI. Discussion and Shortcomings
+
+Cloud cover is an imperfect stand-in for observing conditions: total cloud fraction on a reanalysis grid cell of order 25 km outlines a line of sight only coarsely, and transparency, seeing, cloud height and aerosol are not modelled. A camera nowcast can be read from an image with small error (Section V-G), but its planning value could not be measured, since no public camera archive covers the evaluation nights. Neither value model represents partial credit; the scheduler accepts a station's own value function unchanged.
+
+The gains pool six stations and 60 nights in one season; their 95% intervals come from a bootstrap that resamples whole stations (10000 draws), and with so few clusters they are approximate and probably too narrow. The calibrated-minus-raw difference was not tested separately.
+
+We assume one instrument observing one object at a time; multiple apertures or a station network would break the interval-scheduling architecture and need a different algorithm. The ageing measurement is single-season and restricted to low Earth orbit, where drag-driven decay dominates.
+
+VII. Conclusion
+
+SkyPass combines pass prediction, optical visibility analysis, cloud-forecast reasoning and exact conflict resolution into a single planner for a small ground station, creating a timetable that exports to a calendar. Pass extraction agrees with an independent implementation to 0.055 s with 23.7× fewer propagator calls, and conflict resolution is exact at minimal cost.
+
+Two weather-related findings are of particular relevance to the design of such frameworks. First, a forecast does not by itself improve performance: it is informative about which nights merit observation and much less so for ranking passes within a night, where cloud is autocorrelated and pass quality varies much more than sky conditions. A planner under a fixed nightly quota can't apply that information and gains nothing, whereas given a budget to allocate selectively, the same forecast yields 19.0% (expected value) and 37.6% (clear-sky count). Second, calibration against reanalysis raises the gain in every regime tested, and under a quota it is the difference between a loss and break-even. Both findings should carry over to other small facilities, though only one setting is tested here: the value of a forecast is a property of the decision it informs. The learned components extend the same principle: segmentation of a whole-sky image supplies the sub-hourly signal a quota-bound station lacks, and learned photometry predicts magnitudes for unseen satellites far better than the sphere, but only while its training data describe the satellites in orbit. The implementation and experiment scripts are released under the MIT licence.
+
+Acknowledgements
+
+The authors thank the Department of Artificial Intelligence and Machine Learning and the Department of Computer Science and Engineering, Saveetha Engineering College, Chennai, for their support of this work. This work uses public orbital element sets from CelesTrak and AMSAT, weather data from Open-Meteo including ECMWF forecasts and ERA5 reanalysis, and the WSISEG sky-image database of Xie et al. We thank the observers whose measurements are collected in SCORE (CC-BY 4.0). This research made use of data and/or services provided by the International Astronomical Union Centre for the Protection of the Dark and Quiet Sky (IAU CPS) SatHub. The development of SCORE has been supported by the National Science Foundation (NSF) under grant number: AST 2332736. SCORE is hosted at the NSF NOIRLab. Any opinions, findings, and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the NSF NOIRLab, the SKAO, the IAU, or any host or member institution of the IAU CPS.
+
+References
+
+[1] D. A. Vallado, Fundamentals of Astrodynamics and Applications, 5th ed. Hawthorne, CA: Microcosm Press, 2022.
+
+[2] G. Acciarini, A. G. Baydin, and D. Izzo, "Closing the gap between SGP4 and high-precision propagation via differentiable programming," Acta Astronautica, vol. 226, pp. 694–701, 2025.
+
+[3] S. Li, Q. Yu, and H. Ding, "Reviews and prospects in satellite range scheduling problem," Autonomous Intelligent Systems, vol. 3, no. 1, p. 9, 2023.
+
+[4] Y. Song, J. Ou, J. Wu, Y. Wu, L. Xing, and Y. Chen, "A cluster-based genetic optimization method for satellite range scheduling system," Swarm and Evolutionary Computation, vol. 79, p. 101316, 2023.
+
+[5] J. Ou et al., "Deep reinforcement learning method for satellite range scheduling problem," Swarm and Evolutionary Computation, vol. 77, p. 101233, 2023.
+
+[6] T. Wang, Y. Gu, H. Wang, and G. Wu, "Adaptive variable neighborhood search algorithm with Metropolis rule and tabu list for satellite range scheduling problem," Computers & Operations Research, vol. 170, p. 106757, 2024.
+
+[7] X. Wang, G. Wu, L. Xing, and W. Pedrycz, "Agile Earth observation satellite scheduling over 20 years: Formulations, methods, and future directions," IEEE Systems Journal, vol. 15, no. 3, pp. 3881–3892, 2021.
+
+[8] H. Hersbach et al., "The ERA5 global reanalysis," Quarterly Journal of the Royal Meteorological Society, vol. 146, no. 730, pp. 1999–2049, 2020.
+
+[9] P. Kovář, P. Puričer, and K. Kovářová, "Study of the two-line element accuracy by 1U CubeSat with a GPS receiver," Sensors, vol. 22, no. 8, p. 2902, 2022.
+
+[10] F. Fankhauser, J. A. Tyson, and J. Askari, "Satellite optical brightness," The Astronomical Journal, vol. 166, no. 2, p. 59, 2023.
+
+[11] A. Mallama, "The brightness of VisorSat-design Starlink satellites," arXiv preprint arXiv:2101.00374, 2021.
+
+[12] IAU Centre for the Protection of the Dark and Quiet Sky, "Satellite constellation observation repository (SCORE)," https://score.cps.iau.org/, 2026, data released under CC-BY 4.0; accessed 2026-10-21.
+
+[13] D. Eddy and M. J. Kochenderfer, "A maximum independent set method for scheduling Earth-observing satellite constellations," Journal of Spacecraft and Rockets, vol. 58, no. 5, pp. 1416–1429, 2021.
+
+[14] X. Wang, G. Song, R. Leus, and C. Han, "Robust Earth observation satellite scheduling with uncertainty of cloud coverage," IEEE Transactions on Aerospace and Electronic Systems, vol. 56, no. 3, pp. 2450–2461, 2020.
+
+[15] X. Wang, Y. Gu, G. Wu, and J. R. Woodward, "Robust scheduling for multiple agile Earth observation satellites under cloud coverage uncertainty," Computers & Industrial Engineering, vol. 156, p. 107292, 2021.
+
+[16] T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, Introduction to Algorithms, 4th ed. Cambridge, MA: MIT Press, 2022.
+
+[17] Y. Zhang et al., "GRRIS: A real-time intrasite observation scheduling scheme for distributed survey telescope arrays," The Astronomical Journal, vol. 168, no. 5, p. 214, 2024.
+
+[18] H. Xie, Z. Kang, and X. Jiang, "AstroSA: An astronomical observation scheduler assessment framework in python," Astronomy and Computing, vol. 47, p. 100806, 2024.
+
+[19] B. Brown et al., "The model evaluation tools (MET): More than a decade of community-supported forecast verification," Bulletin of the American Meteorological Society, vol. 102, no. 4, pp. E782–E807, 2021.
+
+[20] S. Vannitsem et al., "Statistical postprocessing for weather forecasts: Review, challenges, and avenues in a big data world," Bulletin of the American Meteorological Society, vol. 102, no. 3, pp. E681–E699, 2021.
+
+[21] C. N. Long, J. M. Sabburg, J. Calbó, and D. Pagès, "Retrieving cloud characteristics from ground-based daytime color all-sky images," Journal of Atmospheric and Oceanic Technology, vol. 23, no. 5, pp. 633–652, 2006.
+
+[22] W. Xie, D. Liu, M. Yang, S. Chen, B. Wang, Z. Wang, Y. Xia, Y. Liu, Y. Wang, and C. Zhang, "SegCloud: a novel cloud image segmentation model using a deep convolutional neural network for ground-based all-sky-view camera observation," Atmospheric Measurement Techniques, vol. 13, no. 4, pp. 1953–1961, 2020.
+
+[23] T. S. Kelso, "CelesTrak: Current NORAD two-line element sets," https://celestrak.org/, 2026, accessed 2026-08-29.
+
+[24] B. K. Stuhl, "Atmospheric refraction corrections in ground-to-satellite optical time transfer," Optics Express, vol. 29, no. 9, p. 13706, 2021.
+
+[25] M. McCants, "Satellite tracking data and intrinsic magnitude files," Distributed with the quicksat tracking program, 2020.
+
+[26] O. Ronneberger, P. Fischer, and T. Brox, "U-Net: Convolutional networks for biomedical image segmentation," in Medical Image Computing and Computer-Assisted Intervention (MICCAI 2015), ser. Lecture Notes in Computer Science, vol. 9351. Cham: Springer, 2015, pp. 234–241.
+
+[27] J. H. Friedman, "Greedy function approximation: A gradient boosting machine," The Annals of Statistics, vol. 29, no. 5, pp. 1189–1232, 2001.
+
+[28] P. Zippenfenig, "Open-Meteo.com weather API," https://open-meteo.com/, 2024.
+
+[29] B. Rhodes, "Skyfield: High precision research-grade positions for planets and Earth satellites," Python package, version 1.54, https://rhodesmill.org/skyfield/, 2026.
+
+[30] P. A. Ebert and P. Milne, "Methodological and conceptual challenges in rare and severe event forecast verification," Natural Hazards and Earth System Sciences, vol. 22, no. 2, pp. 539–557, 2022.
