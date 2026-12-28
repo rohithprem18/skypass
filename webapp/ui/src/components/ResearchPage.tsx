@@ -2,12 +2,14 @@ import { Analysis } from './Analysis';
 import { Experiments } from './Experiments';
 import { PROPAGATION } from '../lib/research';
 import { SkyPassLogo } from './SkyPassLogo';
+import { ViewSwitch } from './ViewSwitch';
 
 interface Props {
   onBack: () => void;
+  onSimple: () => void;
 }
 
-export function ResearchPage({ onBack }: Props) {
+export function ResearchPage({ onBack, onSimple }: Props) {
   return (
     <div className="research-page">
       <header className="band band-dark nav">
@@ -18,6 +20,7 @@ export function ResearchPage({ onBack }: Props) {
 
 
           <div style={{ marginInlineStart: 'auto', display: 'flex', gap: 'var(--s-3)' }}>
+            <ViewSwitch simple={false} onChange={onSimple} />
             <button type="button" className="btn btn-outline btn-sm" onClick={onBack}>
               ← Back to Planning
             </button>

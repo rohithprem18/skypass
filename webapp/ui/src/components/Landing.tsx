@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { usePlanningStatus } from '../lib/loading';
 import { PROPAGATION, SCHEDULER, WEATHER } from '../lib/research';
 import { SkyPassLogo } from './SkyPassLogo';
+import { ViewSwitch } from './ViewSwitch';
 
 /* The front door.
 
@@ -21,10 +22,11 @@ interface Props {
   onChange: (patch: Partial<Settings>) => void;
   onPlan: () => void;
   onResearch?: () => void;
+  onSimple: () => void;
 }
 
 export function Landing({ settings: s, stations, busy, error,
-                          onChange, onPlan, onResearch }: Props) {
+                          onChange, onPlan, onResearch, onSimple }: Props) {
   const usingCoords = s.lat.trim() !== '' && s.lon.trim() !== '';
   const status = usePlanningStatus(busy);
   /* The clip is 1.4 seconds. At normal speed the loop restarts often enough to
@@ -51,11 +53,14 @@ export function Landing({ settings: s, stations, busy, error,
       <header className="band band-dark">
         <div className="wrap lp-top" style={{ justifyContent: 'space-between' }}>
           <SkyPassLogo />
-          {onResearch && (
-            <button type="button" className="btn btn-quiet btn-sm" onClick={onResearch}>
-              Research & Experiments →
-            </button>
-          )}
+          <div className="view-switch-row">
+            <ViewSwitch simple={false} onChange={onSimple} />
+            {onResearch && (
+              <button type="button" className="btn btn-quiet btn-sm" onClick={onResearch}>
+                Research & Experiments →
+              </button>
+            )}
+          </div>
         </div>
       </header>
 

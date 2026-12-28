@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Nav } from './components/Nav';
 import { Landing } from './components/Landing';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -17,8 +17,13 @@ import { utc } from './lib/time';
 import type { Pass, Plan, Settings, Station, TrackPoint, View } from './types';
 
 import { ResearchPage } from './components/ResearchPage';
+import type { SimplePage } from './simple/SimpleApp';
+
+/* Loaded only when chosen, so the standard console carries none of it. */
+const SimpleApp = lazy(() => import('./simple/SimpleApp'));
 
 const STORE = 'skypass.settings';
+const DESIGN = 'skypass.design';
 
 
 const DEFAULTS: Settings = {
@@ -31,6 +36,10 @@ function loadSettings(): Settings {
     const raw = localStorage.getItem(STORE);
     return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
   } catch { return DEFAULTS; }
+}
+
+function loadSimple(): boolean {
+  try { return localStorage.getItem(DESIGN) === 'simple'; } catch { return false; }
 }
 
 /** One clock for the whole console rather than one per countdown. */
@@ -59,14 +68,21 @@ export default function App() {
   const [showResearch, setShowResearch] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [simple, setSimple] = useState(loadSimple);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  /* What the plan on screen was computed for. The form may have moved on. */
+  const planned = useRef(settings);
   const now = useNow(plan !== null);
 
   useEffect(() => {
     try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* ignore */ }
   }, [settings]);
+
+  useEffect(() => {
+    try { localStorage.setItem(DESIGN, simple ? 'simple' : 'standard'); } catch { /* ignore */ }
+  }, [simple]);
 
   useEffect(() => {
     fetchStations().then(setStations)
@@ -94,6 +110,7 @@ export default function App() {
         if (c && s.track.length) c.track = s.track;
       }
       data.passes = data.passes.map((p) => byKey.get(p.norad_id + p.aos) ?? p);
+      planned.current = settings;
       setPlan(data);
       setTracks({});
       const firstNight = data.nights.find((n) => n.selected > 0)?.night
@@ -124,11 +141,11 @@ export default function App() {
     const key = selected.norad_id + selected.aos;
     if (tracks[key] || selected.track.length) return;
     let alive = true;
-    fetchTrack(settings, selected.norad_id, selected.aos, selected.los)
+    fetchTrack(planned.current, selected.norad_id, selected.aos, selected.los)
       .then((t) => { if (alive) setTracks((m) => ({ ...m, [key]: t })); })
       .catch(() => { /* the inspector degrades to numbers only */ });
     return () => { alive = false; };
-  }, [selected, settings, tracks]);
+  }, [selected, tracks]);
 
   /* Escape closes the topmost panel, one layer at a time. Owned here rather
      than in each panel: two independent listeners fired in mount order, which
@@ -202,18 +219,51 @@ export default function App() {
   const trackFor = (p: Pass): TrackPoint[] =>
     p.track.length ? p.track : (tracks[p.norad_id + p.aos] ?? []);
 
+  /* The two designs share all planning state, so switching keeps the plan and
+     the page. Open panels are the exception: only one design has them. */
+  const switchDesign = (next: boolean) => {
+    setSelected(null);
+    setExplain(null);
+    setSettingsOpen(false);
+    if (!plan) setLive(false);
+    setSimple(next);
+  };
+
+  if (simple) {
+    const page: SimplePage = live ? 'live'
+      : entered ? view : showResearch ? 'results' : 'plan';
+    const goTo = (p: SimplePage) => {
+      setLive(p === 'live');
+      setShowResearch(p === 'results');
+      if (p === 'live') return;
+      setEntered(p !== 'plan' && p !== 'results');
+      if (p !== 'plan' && p !== 'results') setView(p);
+    };
+    return (
+      <Suspense fallback={null}>
+        <SimpleApp key={plan?.generated ?? 'none'} page={page}
+          settings={settings} stations={stations} plan={plan} busy={busy}
+          error={error} now={now} trackFor={trackFor} onPage={goTo}
+          onChange={patch} onRun={run} onLocate={locate} onOpen={setSelected}
+          onStandard={() => switchDesign(false)} />
+      </Suspense>
+    );
+  }
+
   if (live && plan) {
     return <LiveMode passes={plan.passes} now={now} onExit={() => setLive(false)} />;
   }
 
   if (!entered || !plan) {
     if (showResearch) {
-      return <ResearchPage onBack={() => setShowResearch(false)} />;
+      return <ResearchPage onBack={() => setShowResearch(false)}
+        onSimple={() => switchDesign(true)} />;
     }
     return (
       <Landing settings={settings} stations={stations} busy={busy}
         error={error} onChange={patch} onPlan={planAndEnter}
-        onResearch={() => setShowResearch(true)} />
+        onResearch={() => setShowResearch(true)}
+        onSimple={() => switchDesign(true)} />
     );
   }
 
@@ -223,7 +273,8 @@ export default function App() {
       <Nav view={view} plan={plan} elementAge={elementAge} busy={busy}
         settingsOpen={settingsOpen} onView={setView}
         onSettings={() => setSettingsOpen((o) => !o)}
-        onLive={() => setLive(true)} onHome={() => setEntered(false)} />
+        onLive={() => setLive(true)} onHome={() => setEntered(false)}
+        onSimple={() => switchDesign(true)} />
 
       {settingsOpen && (
         <SettingsPanel settings={settings} stations={stations} busy={busy}

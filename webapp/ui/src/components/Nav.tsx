@@ -1,6 +1,7 @@
 import type { Plan, View } from '../types';
 import { windowLabel } from '../lib/time';
 import { SkyPassLogo } from './SkyPassLogo';
+import { ViewSwitch } from './ViewSwitch';
 
 
 /* Top navigation. No sidebar: a planning console spends its width on the
@@ -26,10 +27,11 @@ interface Props {
   onSettings: () => void;
   onLive: () => void;
   onHome: () => void;
+  onSimple: () => void;
 }
 
 export function Nav({ view, plan, elementAge, busy, settingsOpen,
-                      onView, onSettings, onLive, onHome }: Props) {
+                      onView, onSettings, onLive, onHome, onSimple }: Props) {
   return (
     <header className="nav">
       <div className="wrap nav-in">
@@ -75,6 +77,8 @@ export function Nav({ view, plan, elementAge, busy, settingsOpen,
               : <><span className="sq sq-sm" aria-hidden="true" />
                   <span className="num">TLE · {elementAge}</span></>}
           </span>
+
+          <ViewSwitch simple={false} onChange={onSimple} />
 
           <button type="button" className="icon-btn" onClick={onLive}
             aria-label="Observation mode" title="Observation mode">
