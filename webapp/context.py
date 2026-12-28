@@ -10,7 +10,7 @@ still cannot drift from the published results.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from skypass.config import Site
 from skypass.geometry import shadow_state, site_ecef, sun_elevation, sun_teme
@@ -179,7 +179,7 @@ def night_summaries(candidates: Sequence, selected: Sequence,
 
 
 def conflict_map(candidates: Sequence, selected: Sequence,
-                 gap_min: float) -> Dict[int, List[Dict]]:
+                 gap_min: float) -> Dict[Tuple[int, dt.datetime], List[Dict]]:
     """For each unselected candidate, the scheduled pass whose slot it wanted.
 
     This is what turns the scheduler from a black box into something an
@@ -188,13 +188,15 @@ def conflict_map(candidates: Sequence, selected: Sequence,
     """
     gap = dt.timedelta(minutes=gap_min)
     chosen = {(p.norad_id, p.aos) for p in selected}
-    out: Dict[int, List[Dict]] = {}
+    # Keyed per pass, not per satellite: one satellite passes several times in a
+    # window, and only the pass that overlaps has a conflict.
+    out: Dict[Tuple[int, dt.datetime], List[Dict]] = {}
     for c in candidates:
         if (c.norad_id, c.aos) in chosen:
             continue
         for s in selected:
             if c.aos < s.los + gap and s.aos < c.los + gap:
-                out.setdefault(c.norad_id, []).append({
+                out.setdefault((c.norad_id, c.aos), []).append({
                     "norad_id": s.norad_id, "name": s.name,
                     "aos": s.aos.isoformat(timespec="seconds"),
                 })

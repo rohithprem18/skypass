@@ -217,7 +217,7 @@ def build_plan(q):
     candidates = [
         _pass_json(site, sats, c, tracker=tracker, track=False,
                    selected=(c.norad_id, c.aos) in picked,
-                   conflicts=conflicts.get(c.norad_id, []))
+                   conflicts=conflicts.get((c.norad_id, c.aos), []))
         for c in result.candidates
     ]
 

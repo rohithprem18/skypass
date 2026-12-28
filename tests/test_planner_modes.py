@@ -327,6 +327,22 @@ def test_api_plan_is_calibrated_and_budgeted(web):
     assert web._test_fits == [(OPTICAL_SITE.name, T0.date())]
 
 
+def test_conflicts_belong_to_the_pass_that_overlaps():
+    """A satellite's other passes must not inherit a conflict from one pass."""
+    from types import SimpleNamespace
+    from webapp.context import conflict_map
+
+    def make(norad_id, start_min):
+        aos = T0 + dt.timedelta(minutes=start_min)
+        return SimpleNamespace(norad_id=norad_id, name=f"SAT {norad_id}",
+                               aos=aos, los=aos + dt.timedelta(minutes=8))
+
+    winner, clash, later = make(1, 0), make(2, 10), make(2, 110)
+    got = conflict_map([winner, clash, later], [winner], gap_min=5)
+    assert list(got) == [(2, clash.aos)]
+    assert [k["norad_id"] for k in got[(2, clash.aos)]] == [1]
+
+
 def test_api_plan_can_opt_out_of_calibration(web):
     out = web.build_plan({"station": "leh", "days": "4", "calibrate": "0"})
     assert out["calibrated"] is False and out["calibration"] is None
